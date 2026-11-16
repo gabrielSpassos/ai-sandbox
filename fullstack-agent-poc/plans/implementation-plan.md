@@ -4,7 +4,13 @@
 
 Build an agent that accepts a natural-language prompt and implements a feature in a software project. The agent runs locally and performs its work inside an isolated Docker environment containing the target project, the tools needed to install dependencies, build and run the project, and any database services the project requires.
 
-This plan defines an initial, practical scope. The repository does not yet contain an application implementation or project-specific setup instructions, so the first milestone must select a concrete sample project and stack before implementation begins.
+This plan defines an initial, practical scope using the local Java Todo List project at `/home/passos/Workspace/java-todo-list` as the first target and integration-test fixture.
+
+## 1.1 Reference Project for Agent Tests
+
+Use the local checkout at `/home/passos/Workspace/java-todo-list` as the initial target project and integration-test fixture. Seed each agent task from a clean copy of this checkout; never let a task modify the source directory. The inspected revision is `314383c` and should be recorded in test configuration so results can be reproduced. Its stack is Java 26, Spring Boot 4.1.2, Maven Wrapper, and PostgreSQL. It has unit, contract, and integration tests, with integration tests using Testcontainers to start PostgreSQL. It also configures PITest mutation testing with an 80% mutation threshold.
+
+Agent integration tests should exercise workspace preparation, Maven build, PostgreSQL-backed tests, implementation of a small API feature request, project checks, and reporting of the resulting diff and status. Keep prompts and expected outcomes in the agent test suite. Any test-only fixture changes must be isolated and documented. The project already uses Testcontainers; decide how its tests reach an isolated Docker daemon before locking down the container security design. Do not solve this by silently exposing the host Docker socket to the agent.
 
 ## 2. Goals
 
@@ -25,8 +31,8 @@ This plan defines an initial, practical scope. The repository does not yet conta
 
 ## 4. User Workflow
 
-1. The user provides a local project directory or Git repository URL, a feature prompt, and optional project configuration.
-2. The runner creates a unique task workspace and copies or clones the project into it. The original source directory is never used as the agent's writable workspace.
+1. The user provides a local project directory or Git repository URL, a feature prompt, and optional project configuration. The initial fixture defaults to `/home/passos/Workspace/java-todo-list`.
+2. The runner creates a unique task workspace and copies the project into it (or clones a Git URL). The original source directory is never used as the agent's writable workspace.
 3. The runner prepares the project's toolchain and dependencies from a declared project image or manifest. It does not execute inferred setup commands without showing the selected configuration.
 4. Docker starts the workspace and declared database services, waits for health checks, and supplies service connection settings to the project.
 5. The agent inspects the repository instructions and current state, implements the requested feature, and reports its changes.
@@ -45,7 +51,7 @@ The agent runs in a purpose-built container with the selected model/API integrat
 
 ### Project Runtime and Database Services
 
-For the MVP, use one workspace container for agent, project toolchain, and application commands, plus separate Compose services for databases. This keeps the project and its dependencies together while avoiding a privileged nested Docker setup. Database images, versions, ports, health checks, and initialization settings must be explicit in project configuration. Additional support services can be added through Compose as a later extension.
+For the MVP, use one workspace container for the agent, project toolchain, and application commands. The Java Todo List fixture's existing integration tests use Testcontainers to create PostgreSQL, so the test architecture must provide a task-isolated Docker daemon or a deliberate fixture test profile that connects to a PostgreSQL Compose service. Database images, versions, ports, health checks, and initialization settings must be explicit. Do not mount the host Docker socket into the agent container by default. Additional support services can be added through Compose as a later extension.
 
 ### Project Configuration
 
@@ -54,24 +60,28 @@ Define a versioned project manifest (for example, `agent-project.yml`) to declar
 ## 6. Key Design Decisions
 
 - **Docker orchestration:** Start with Docker Compose because the workflow needs coordinated application and database services.
-- **Workspace handling:** Copy or clone the project to a unique, task-local directory; never give the agent a writable mount of the original project. Report the resulting diff for review.
+- **Workspace handling:** Copy a local project or clone a Git URL into a unique, task-local directory; never give the agent a writable mount of the original project. Report the resulting diff for review.
 - **Runtime support:** Start with one well-defined stack selected from the first target project. Add further stacks through documented runtime images or configuration, rather than hard-coding assumptions throughout the runner.
 - **Database setup:** Represent databases as explicit, version-pinned services with health checks and task-scoped state. Supply connection settings to the application through environment variables, not source edits.
 - **Validation:** Run only configured commands; show them to the user and capture exit codes and output. Separate agent completion from validation success.
 - **Agent interface:** Keep the agent orchestration behind a small interface so model/provider choices can change without redesigning Docker lifecycle management.
 - **Task lifecycle:** Assign each run a unique ID and retain its workspace, logs, and summary until explicit cleanup or a documented retention period.
+- **Integration fixture:** Use the pinned local Java Todo List checkout for end-to-end tests; keep fixture-specific assumptions and prompts versioned with the test suite.
+- **Testcontainers boundary:** Resolve how the fixture's Testcontainers tests access Docker without granting the agent unrestricted control over the host daemon.
 
 ## 7. Implementation Phases
 
 ### Phase 1: Define the First Supported Project
 
-- Inspect the first project this agent must modify.
-- Record its language, runtime versions, dependency manager, build and test commands, and database requirements.
+- Use and inspect `/home/passos/Workspace/java-todo-list` as the first supported project and integration-test fixture.
+- Pin its initial revision (`314383c`) for repeatable tests and document how the local fixture is refreshed.
+- Record Java 26, Spring Boot 4.1.2, Maven Wrapper, PostgreSQL, and Testcontainers-based integration tests in the fixture configuration.
+- Resolve whether Testcontainers will use an isolated Docker daemon or the fixture will gain a test profile for an externally managed PostgreSQL service.
 - Choose the initial agent/model integration and decide how credentials enter the local runtime.
 - Write the initial project manifest format and document its defaults.
 - Define task inputs, outputs, workspace retention, and which commands require user trust/confirmation.
 
-**Exit criteria:** A selected sample project, reproducible project configuration, documented task input/output contract, and an explicit trust policy for setup and validation commands.
+**Exit criteria:** The local repository revision is pinned; its reproducible project configuration, documented task input/output contract, Testcontainers execution strategy, and explicit trust policy for setup and validation commands are recorded.
 
 ### Phase 2: Build the Local Docker Workspace
 
@@ -96,6 +106,8 @@ Define a versioned project manifest (for example, `agent-project.yml`) to declar
 ### Phase 4: Validate and Report
 
 - Run the configured build, lint, and test commands after implementation.
+- Add integration scenarios using the pinned Java Todo List fixture, covering a successful API feature task and at least one setup or validation failure.
+- Run the Maven Wrapper's existing unit, contract, and PostgreSQL-backed integration tests. Treat PITest as an optional quality check, not part of every agent task, because mutation runs are resource intensive.
 - Preserve command results and changed-file information.
 - Report validation failures separately from agent completion, with enough output to diagnose them.
 - Leave the modified workspace intact for user review.
@@ -118,6 +130,7 @@ Define a versioned project manifest (for example, `agent-project.yml`) to declar
 - Provide the agent with project files and a working shell inside Docker.
 - Support project dependency installation and application build/run commands.
 - Start required database dependencies and expose their connection details to the project.
+- Support the fixture's Java 26 and Maven Wrapper requirements, and run its PostgreSQL-backed integration tests through the selected Testcontainers strategy.
 - Keep task output and changes accessible to the user after completion.
 - Return success/failure status, changed files, and validation results.
 - Preserve the original project source unchanged and provide a diff against its initial state.
@@ -138,11 +151,9 @@ Define a versioned project manifest (for example, `agent-project.yml`) to declar
 
 ## 10. Open Questions
 
-- Which project and technology stack should the first implementation support?
+- Should Testcontainers use an isolated Docker-in-Docker daemon, or should the fixture add a test profile that uses a PostgreSQL service managed by the runner?
 - Should input projects be local directories, Git URLs, or both?
 - Which model/provider and agent framework should power the task loop?
-- Should the app and agent run in one container initially or in separate containers?
-- Which database(s) must be supported first, and should task data persist after the run?
 - Should the runner be a CLI only, or is a local web interface required?
 - What level of network access is acceptable during agent execution?
 - What is the task workspace retention policy, and who triggers cleanup?
@@ -151,8 +162,9 @@ Define a versioned project manifest (for example, `agent-project.yml`) to declar
 ## 11. Definition of Done for the First Usable Version
 
 - A user can provide a feature prompt and a configured project.
+- The pinned Java Todo List fixture builds with Java 26 and Maven Wrapper in its task workspace.
 - The runner makes an isolated copy of the project, preserving the original source unchanged.
-- The runner starts the required Docker services, including the project's database dependency.
+- The runner executes the fixture's PostgreSQL-backed integration tests using the selected Testcontainers strategy.
 - The agent can inspect and modify the project within the task workspace.
 - The configured validation commands run and their results are captured.
 - The user can inspect the resulting diff on the host.
