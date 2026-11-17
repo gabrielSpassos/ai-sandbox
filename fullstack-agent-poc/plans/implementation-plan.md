@@ -10,7 +10,24 @@ This plan defines an initial, practical scope using the local Java Todo List pro
 
 Use the local checkout at `/home/passos/Workspace/java-todo-list` as the initial target project and integration-test fixture. Seed each agent task from a clean copy of this checkout; never let a task modify the source directory. The inspected revision is `314383c` and should be recorded in test configuration so results can be reproduced. Its stack is Java 26, Spring Boot 4.1.2, Maven Wrapper, and PostgreSQL. It has unit, contract, and integration tests, with integration tests using Testcontainers to start PostgreSQL. It also configures PITest mutation testing with an 80% mutation threshold.
 
-Agent integration tests should exercise workspace preparation, Maven build, PostgreSQL-backed tests, implementation of a small API feature request, project checks, and reporting of the resulting diff and status. Keep prompts and expected outcomes in the agent test suite. Any test-only fixture changes must be isolated and documented. The project already uses Testcontainers; decide how its tests reach an isolated Docker daemon before locking down the container security design. Do not solve this by silently exposing the host Docker socket to the agent.
+Agent integration tests should exercise workspace preparation, Maven build, PostgreSQL-backed tests, implementation of a small API feature request, project checks, and reporting of the resulting diff and status. Keep prompts and expected outcomes in the agent test suite. Any test-only fixture changes must be isolated and documented. The fixture currently uses Testcontainers; for this agent workflow, tests may instead use a PostgreSQL service started by the task's Docker Compose environment. Add a test profile/configuration that points the tests to that service, or otherwise adapt the fixture test setup so the agent does not need Docker daemon access to launch a nested PostgreSQL container. Do not mount the host Docker socket into the agent container.
+
+### Initial Feature Benchmark: Item Priority and Due Date
+
+Use the following feature request as the first end-to-end benchmark prompt for the agent:
+
+> Add item priority (`LOW`, `MEDIUM`, `HIGH`) and a due date to the Todo List API. Persist both fields on `ItemEntity`, validate due dates so they cannot be in the past, and extend `GET /v1/lists/{listId}/items` to filter by status and sort by priority. Add tests for validation, filtering, ordering, and persistence.
+
+Acceptance criteria:
+
+- `ItemEntity` and the relevant request/response models support a `priority` value of `LOW`, `MEDIUM`, or `HIGH`, and a `dueDate` represented as a calendar date (`LocalDate`, serialized as ISO `YYYY-MM-DD`). Both values persist in PostgreSQL and are returned by the relevant API responses.
+- `dueDate` is optional; when supplied, today and future dates are accepted and past dates are rejected, using `@FutureOrPresent` or equivalent validation. Validation tests use a controlled clock or fixed date so they are deterministic.
+- `GET /v1/lists/{listId}/items` continues to work without query parameters and accepts a `status` filter and a `sort` parameter such as `priority,desc`.
+- Status filtering and sorting can be combined. Priority descending means `HIGH`, then `MEDIUM`, then `LOW`; ascending means the reverse. Ordering is stable for items with equal priority, using a documented tie-breaker such as creation time or ID.
+- Repository and API integration tests cover persistence, the status filter, ascending and descending priority ordering, combined filter/sort behavior, and invalid/past due dates.
+- Existing API behavior and tests remain valid when the new optional query parameters and item fields are not provided.
+
+The calendar-date type and optionality above are the initial benchmark assumptions: due dates usually represent a date on a calendar rather than an instant in a timezone. If the product requires a precise time, change the contract to `LocalDateTime` before implementation and define its timezone interpretation. Reserve a second, different feature prompt as a later generalization check.
 
 ## 2. Goals
 
@@ -51,11 +68,11 @@ The agent runs in a purpose-built container with the selected model/API integrat
 
 ### Project Runtime and Database Services
 
-For the MVP, use one workspace container for the agent, project toolchain, and application commands. The Java Todo List fixture's existing integration tests use Testcontainers to create PostgreSQL, so the test architecture must provide a task-isolated Docker daemon or a deliberate fixture test profile that connects to a PostgreSQL Compose service. Database images, versions, ports, health checks, and initialization settings must be explicit. Do not mount the host Docker socket into the agent container by default. Additional support services can be added through Compose as a later extension.
+For the MVP, use one workspace container for the agent, project toolchain, and application/test commands, plus a PostgreSQL service in the task's Docker Compose network. Configure the fixture's integration tests to connect to this service instead of asking Testcontainers to launch PostgreSQL. Keep the original Testcontainers-based behavior available where practical, but make the agent's test profile explicit and reproducible. Database image/version, credentials, health checks, and connection settings must be declared for the task. The agent container must not receive the host Docker socket. Additional support services can be added through Compose as a later extension.
 
 ### Project Configuration
 
-Define a versioned project manifest (for example, `agent-project.yml`) to declare the runtime image, install/build/test commands, application start command, environment variables, and database services. Treat manifest commands as executable code: only use configuration from the task workspace, make the selected commands visible, and require explicit user confirmation before running a manifest that has not been trusted. Add automatic detection only as a convenience with visible defaults and overrides.
+The MVP targets local project directories and uses repository instructions plus the agent to select project commands. A versioned project manifest for runtime images, setup/build/test commands, and services is a follow-up so command selection can become deterministic. In the MVP, show command activity in the task log and run commands only inside the isolated task container, with time and resource limits; do not execute model-selected commands on the host.
 
 ## 6. Key Design Decisions
 
@@ -63,25 +80,31 @@ Define a versioned project manifest (for example, `agent-project.yml`) to declar
 - **Workspace handling:** Copy a local project or clone a Git URL into a unique, task-local directory; never give the agent a writable mount of the original project. Report the resulting diff for review.
 - **Runtime support:** Start with one well-defined stack selected from the first target project. Add further stacks through documented runtime images or configuration, rather than hard-coding assumptions throughout the runner.
 - **Database setup:** Represent databases as explicit, version-pinned services with health checks and task-scoped state. Supply connection settings to the application through environment variables, not source edits.
-- **Validation:** Run only configured commands; show them to the user and capture exit codes and output. Separate agent completion from validation success.
+- **Validation:** Run model-selected commands only inside the task container; capture output and exit codes. Separate agent completion from validation success.
 - **Agent interface:** Keep the agent orchestration behind a small interface so model/provider choices can change without redesigning Docker lifecycle management.
 - **Task lifecycle:** Assign each run a unique ID and retain its workspace, logs, and summary until explicit cleanup or a documented retention period.
 - **Integration fixture:** Use the pinned local Java Todo List checkout for end-to-end tests; keep fixture-specific assumptions and prompts versioned with the test suite.
-- **Testcontainers boundary:** Resolve how the fixture's Testcontainers tests access Docker without granting the agent unrestricted control over the host daemon.
+- **Fixture database strategy:** Run PostgreSQL as a sibling Compose service and configure the fixture's agent-test profile to use it; Testcontainers should not launch a nested database for this workflow.
+- **Feature acceptance benchmark:** Define the first feature prompt and objective acceptance checks before agent implementation; retain a second prompt for a later generalization check.
+- **MVP runner and provider:** Use a Python CLI on the host and the OpenAI Responses API for model/tool orchestration; keep the model client isolated behind a module for future provider changes.
+- **MVP source input:** Accept a local directory only. Git URLs and runtime manifests are follow-up work.
+- **Command isolation:** Let the agent select shell commands, but execute them only in the read-only-root task container with the project workspace mounted writable, as an unprivileged subprocess without the OpenAI API key, and with per-command timeouts.
+- **Task artifacts:** Retain the prompt, logs, result, and task-local source copy until the user explicitly runs cleanup. Keep PostgreSQL data in a task-scoped volume removed by that cleanup.
 
 ## 7. Implementation Phases
 
 ### Phase 1: Define the First Supported Project
 
-- Use and inspect `/home/passos/Workspace/java-todo-list` as the first supported project and integration-test fixture.
+- Use and inspect `/home/passos/Workspace/java-todo-list` as the first supported project and integration-test fixture. Accept local directory inputs in the MVP; defer Git URL checkout.
 - Pin its initial revision (`314383c`) for repeatable tests and document how the local fixture is refreshed.
 - Record Java 26, Spring Boot 4.1.2, Maven Wrapper, PostgreSQL, and Testcontainers-based integration tests in the fixture configuration.
-- Resolve whether Testcontainers will use an isolated Docker daemon or the fixture will gain a test profile for an externally managed PostgreSQL service.
-- Choose the initial agent/model integration and decide how credentials enter the local runtime.
-- Write the initial project manifest format and document its defaults.
-- Define task inputs, outputs, workspace retention, and which commands require user trust/confirmation.
+- Add or document a test profile that uses PostgreSQL managed by the task's Docker Compose environment, bypassing Testcontainers container startup for agent runs.
+- Agree on a first realistic feature prompt and write objective acceptance criteria and validation commands for it. Keep a second feature request out of the initial benchmark.
+- Use the OpenAI Responses API for the first model integration and pass the API key only to the agent process in the task container.
+- Defer a general project manifest; document the fixture-specific Java 26 and Compose PostgreSQL setup in the README.
+- Define task inputs, outputs, workspace retention, and the command isolation boundary.
 
-**Exit criteria:** The local repository revision is pinned; its reproducible project configuration, documented task input/output contract, Testcontainers execution strategy, and explicit trust policy for setup and validation commands are recorded.
+**Exit criteria:** The local repository revision is pinned; its reproducible project configuration, documented task input/output contract, Compose PostgreSQL test setup, first feature benchmark and acceptance criteria, and command isolation boundary are recorded.
 
 ### Phase 2: Build the Local Docker Workspace
 
@@ -106,8 +129,9 @@ Define a versioned project manifest (for example, `agent-project.yml`) to declar
 ### Phase 4: Validate and Report
 
 - Run the configured build, lint, and test commands after implementation.
-- Add integration scenarios using the pinned Java Todo List fixture, covering a successful API feature task and at least one setup or validation failure.
-- Run the Maven Wrapper's existing unit, contract, and PostgreSQL-backed integration tests. Treat PITest as an optional quality check, not part of every agent task, because mutation runs are resource intensive.
+- Add integration scenarios using the pinned Java Todo List fixture, covering a successful API feature task, at least one setup or validation failure, and correct reporting of each outcome.
+- Run the Maven Wrapper's unit, contract, and PostgreSQL-backed integration tests with the Compose-managed PostgreSQL test profile. Treat PITest as an optional quality check, not part of every agent task, because mutation runs are resource intensive.
+- Evaluate the agent's implementation against the first prompt's objective acceptance checks; later run the reserved second prompt as a generalization check.
 - Preserve command results and changed-file information.
 - Report validation failures separately from agent completion, with enough output to diagnose them.
 - Leave the modified workspace intact for user review.
@@ -130,7 +154,8 @@ Define a versioned project manifest (for example, `agent-project.yml`) to declar
 - Provide the agent with project files and a working shell inside Docker.
 - Support project dependency installation and application build/run commands.
 - Start required database dependencies and expose their connection details to the project.
-- Support the fixture's Java 26 and Maven Wrapper requirements, and run its PostgreSQL-backed integration tests through the selected Testcontainers strategy.
+- Support the fixture's Java 26 and Maven Wrapper requirements, and run its PostgreSQL-backed integration tests against the Compose-managed PostgreSQL service without requiring Docker access inside the agent container.
+- Implement the agreed first feature benchmark and pass its objective acceptance checks in the end-to-end agent workflow.
 - Keep task output and changes accessible to the user after completion.
 - Return success/failure status, changed files, and validation results.
 - Preserve the original project source unchanged and provide a diff against its initial state.
@@ -151,12 +176,10 @@ Define a versioned project manifest (for example, `agent-project.yml`) to declar
 
 ## 10. Open Questions
 
-- Should Testcontainers use an isolated Docker-in-Docker daemon, or should the fixture add a test profile that uses a PostgreSQL service managed by the runner?
-- Should input projects be local directories, Git URLs, or both?
-- Which model/provider and agent framework should power the task loop?
-- Should the runner be a CLI only, or is a local web interface required?
-- What level of network access is acceptable during agent execution?
-- What is the task workspace retention policy, and who triggers cleanup?
+- Does the item due date represent a calendar date (`LocalDate`, the current benchmark assumption) or a precise local date/time (`LocalDateTime`)?
+- Should project-specific test profiles be generated from a manifest in the next iteration, or remain an explicit project configuration?
+- Should later versions support Git repository URLs and a local web interface?
+- Should outbound network access be restricted beyond the MVP's access to the model API and dependency repositories?
 - Which project setup commands can run automatically, and which require confirmation?
 
 ## 11. Definition of Done for the First Usable Version
@@ -164,8 +187,9 @@ Define a versioned project manifest (for example, `agent-project.yml`) to declar
 - A user can provide a feature prompt and a configured project.
 - The pinned Java Todo List fixture builds with Java 26 and Maven Wrapper in its task workspace.
 - The runner makes an isolated copy of the project, preserving the original source unchanged.
-- The runner executes the fixture's PostgreSQL-backed integration tests using the selected Testcontainers strategy.
+- The runner executes the fixture's PostgreSQL-backed integration tests against a task-scoped Compose PostgreSQL service; the agent does not need Docker daemon access.
 - The agent can inspect and modify the project within the task workspace.
+- The agent completes the agreed first feature prompt and meets its objective acceptance checks.
 - The configured validation commands run and their results are captured.
 - The user can inspect the resulting diff on the host.
 - Startup, agent, and validation failures are distinguishable in the task report.
