@@ -1,0 +1,13 @@
+Implement the item priority and due date feature in this Java Todo List API.
+
+Requirements:
+- Add a priority field to ItemEntity with the values LOW, MEDIUM, and HIGH.
+- Add an optional dueDate field using LocalDate. Use ISO YYYY-MM-DD in JSON.
+- Persist both fields in PostgreSQL and expose them in the relevant API request and response models.
+- Reject due dates before today with @FutureOrPresent or equivalent validation. Accept today and future dates. Keep date validation tests deterministic with a fixed clock or date.
+- Extend GET /v1/lists/{listId}/items to accept a status filter and a sort parameter such as sort=priority,desc. Requests without these parameters must keep working.
+- Support combining status filtering and sorting. Priority descending order is HIGH, MEDIUM, LOW; ascending order is LOW, MEDIUM, HIGH. Define a stable tie-breaker for equal priorities.
+- Add repository and API integration tests for persistence, due date validation, status filtering, ascending/descending priority order, and combined filter/sort behavior.
+- Preserve existing API behavior and tests when the new fields and query parameters are omitted.
+
+Use the Compose-provided PostgreSQL service for integration tests. Do not start nested containers. Run the relevant Maven tests, inspect the final diff, and report the commands and their exit status.

@@ -18,7 +18,7 @@ export OPENAI_API_KEY="your-api-key"
 export OPENAI_MODEL="gpt-6-astra"
 python3 -m local_agent run \
   --project /home/passos/Workspace/java-todo-list \
-  --prompt "Add priority and dueDate to todo items, with filtering and sorting as described in the project plan."
+  --prompt-file examples/priority-due-date-feature.txt
 ```
 
 The CLI copies the source into `.agent/runs/<task-id>/workspace`, creates a Git baseline for a reviewable diff, builds the agent image, starts PostgreSQL, and runs the agent. The agent has tools to inspect and edit project files and execute commands. The agent process runs in a read-only-root container with only the capabilities needed to drop privileges; project commands run as an unprivileged user without the OpenAI API key in their environment. The task container has no Docker socket.

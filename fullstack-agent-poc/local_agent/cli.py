@@ -27,8 +27,9 @@ def _run_compose(task_dir: Path, args: list[str], *, check: bool = True) -> subp
     return subprocess.run(command, cwd=task_dir, text=True, check=check)
 
 
-def _copy_project(source: Path, destination: Path) -> str | None:
+def _copy_project(source: Path, destination: Path) -> tuple[str | None, str | None]:
     revision = None
+    worktree_status = None
     git_dir = source / ".git"
     if git_dir.exists():
         result = subprocess.run(
@@ -40,6 +41,12 @@ def _copy_project(source: Path, destination: Path) -> str | None:
         )
         if result.returncode == 0:
             revision = result.stdout.strip()
+            status = subprocess.run(
+                ["git", "-C", str(source), "status", "--short"],
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
+            )
+            if status.returncode == 0:
+                worktree_status = status.stdout.strip()
 
     shutil.copytree(
         source,
@@ -64,10 +71,10 @@ def _copy_project(source: Path, destination: Path) -> str | None:
             path.chmod(0o777)
         elif path.is_file():
             path.chmod(0o777 if path.stat().st_mode & 0o111 else 0o666)
-    return revision
+    return revision, worktree_status
 
 
-def _compose_file(task_id: str, postgres_password: str, agent_uid: int, agent_gid: int, has_schema: bool) -> str:
+def _compose_file(task_id: str, postgres_password: str, has_schema: bool) -> str:
     root = json.dumps(str(PROJECT_ROOT))
     schema_mount = "      - ./workspace/src/test/resources/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro\n" if has_schema else ""
     return f'''services:
@@ -157,7 +164,7 @@ def command_run(args: argparse.Namespace) -> int:
     task_dir.mkdir(mode=0o700)
     workspace = task_dir / "workspace"
     try:
-        source_revision = _copy_project(source, workspace)
+        source_revision, source_worktree_status = _copy_project(source, workspace)
         (task_dir / "prompt.txt").write_text(args.prompt.strip() + "\n", encoding="utf-8")
         password = uuid.uuid4().hex
         metadata: dict[str, Any] = {
@@ -165,6 +172,7 @@ def command_run(args: argparse.Namespace) -> int:
             "status": "preparing",
             "source_project": str(source),
             "source_revision": source_revision,
+            "source_worktree_status": source_worktree_status,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "prompt": args.prompt.strip(),
             "model": os.environ.get("OPENAI_MODEL", "gpt-6-astra"),
@@ -174,8 +182,6 @@ def command_run(args: argparse.Namespace) -> int:
             _compose_file(
                 task_id,
                 password,
-                os.getuid(),
-                os.getgid(),
                 (workspace / "src/test/resources/schema.sql").is_file(),
             ),
             encoding="utf-8",

@@ -50,7 +50,7 @@ The calendar-date type and optionality above are the initial benchmark assumptio
 
 1. The user provides a local project directory or Git repository URL, a feature prompt, and optional project configuration. The initial fixture defaults to `/home/passos/Workspace/java-todo-list`.
 2. The runner creates a unique task workspace and copies the project into it (or clones a Git URL). The original source directory is never used as the agent's writable workspace.
-3. The runner prepares the project's toolchain and dependencies from a declared project image or manifest. It does not execute inferred setup commands without showing the selected configuration.
+3. In the MVP, the runner provides the supported Java 26 toolchain. The agent inspects repository instructions and runs the project's dependency/build commands inside the task container; runtime auto-detection and project manifests are later extensions.
 4. Docker starts the workspace and declared database services, waits for health checks, and supplies service connection settings to the project.
 5. The agent inspects the repository instructions and current state, implements the requested feature, and reports its changes.
 6. The runner executes the configured validation commands and records their exit codes and output.
