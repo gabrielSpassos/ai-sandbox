@@ -7,6 +7,7 @@
     - [Context Management](#context-management)
     - [Code Review](#code-review)
     - [CLAUDE.md](#claudemd)
+    - [Coding Agent](#coding-agent)
     - [Subagents](#subagents)
     - [Skills](#skills)
     - [MCP](#mcp)
