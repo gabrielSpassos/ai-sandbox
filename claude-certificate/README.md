@@ -34,6 +34,9 @@
 ### CLAUDE.md
 - [CLAUDE.md](cclaude.md)
 
+### Coding Agent
+- [Coding Agent](coding-agent.md)
+
 ### Subagents
 - [subagents](subagents.md)
 
