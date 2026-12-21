@@ -47,6 +47,39 @@ npm test           # Run unit tests for parser, validator, and prompt loaders
 npm run check      # Run both validate and test
 ```
 
+```
+npm run check
+
+> ai-skill-behavior-test@1.0.0 check
+> npm run validate && npm run test
+
+
+> ai-skill-behavior-test@1.0.0 validate
+> node scripts/validate-skills.mjs
+
+PASS  commit-message/SKILL.md
+PASS  pr-review/SKILL.md
+
+Validated 2 skill(s) successfully.
+
+> ai-skill-behavior-test@1.0.0 test
+> node --test test/*.test.mjs
+
+✔ parseFrontmatter parses single-line and multiline YAML scalars (1.235692ms)
+✔ all repository skills pass validation (0.931554ms)
+✔ validateSkill catches missing frontmatter, name mismatch, and broken links (0.691925ms)
+✔ routingPrompt includes all skills and user request (0.662569ms)
+✔ skillPrompt loads target skill body as system instructions (0.361198ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 76.224062
+```
+
 ### Live LLM evals (requires `OPENAI_API_KEY`)
 
 ```bash
