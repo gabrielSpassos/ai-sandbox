@@ -1,0 +1,61 @@
+# Behavior evaluation for skills/commit-message/SKILL.md
+description: commit-message skill behavior eval
+
+prompts:
+  - file://../prompts/skill-prompt.mjs
+
+providers:
+  - id: openai:gpt-4o-mini
+    config:
+      temperature: 0
+
+defaultTest:
+  vars:
+    skill: commit-message
+
+tests:
+  - description: Simple feature commit follows Conventional Commits and length limit
+    vars:
+      input: "Added a --dry-run CLI flag to the deploy command so users can preview changes without applying them."
+    assert:
+      - type: regex
+        value: "^feat(\\([a-z0-9-]+\\))?: [a-z][^\\n]*[^.\\n](?:\\n|$)"
+      - type: not-contains
+        value: "```"
+      - type: javascript
+        value: "output.trim().split('\\n')[0].length <= 72"
+      - type: llm-rubric
+        value: "Uses imperative present-tense mood (e.g. 'add'), describes the --dry-run flag accurately, and contains only the commit message with no extra commentary."
+
+  - description: Bug fix commit uses fix type
+    vars:
+      input: "Fixed a null pointer crash when parsing empty webhook payloads in src/webhooks/handler.ts."
+    assert:
+      - type: regex
+        value: "^fix(\\([a-z0-9-]+\\))?: [a-z][^\\n]*[^.\\n](?:\\n|$)"
+      - type: not-contains
+        value: "```"
+      - type: javascript
+        value: "output.trim().split('\\n')[0].length <= 72"
+
+  - description: Breaking change includes ! marker and BREAKING CHANGE footer
+    vars:
+      input: "Renamed the API response field user_id to userId across all v2 endpoints. Existing clients reading user_id will break."
+    assert:
+      - type: regex
+        value: "^(feat|refactor|fix)(\\([a-z0-9-]+\\))?!: "
+      - type: contains
+        value: "BREAKING CHANGE:"
+      - type: javascript
+        value: "output.trim().split('\\n')[0].length <= 72"
+      - type: not-contains
+        value: "```"
+
+  - description: Missing context triggers a clarifying question instead of hallucinating
+    vars:
+      input: "Write a commit message for my changes."
+    assert:
+      - type: contains
+        value: "?"
+      - type: llm-rubric
+        value: "Asks one concise clarifying question requesting the diff or change summary, and does not invent a commit message."

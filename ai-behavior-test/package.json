@@ -1,0 +1,20 @@
+{
+  "name": "ai-skill-behavior-test",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Test suite for validating Agent Skills (SKILL.md) structure, routing/trigger accuracy, and behavior using Promptfoo.",
+  "scripts": {
+    "validate": "node scripts/validate-skills.mjs",
+    "test": "node --test test/*.test.mjs",
+    "check": "npm run validate && npm run test",
+    "eval:routing": "PROMPTFOO_DISABLE_TELEMETRY=1 promptfoo eval -c evals/routing.promptfooconfig.yaml",
+    "eval:commit-message": "PROMPTFOO_DISABLE_TELEMETRY=1 promptfoo eval -c evals/skills/commit-message.yaml",
+    "eval:pr-review": "PROMPTFOO_DISABLE_TELEMETRY=1 promptfoo eval -c evals/skills/pr-review.yaml",
+    "eval": "npm run eval:routing && npm run eval:commit-message && npm run eval:pr-review",
+    "view": "PROMPTFOO_DISABLE_TELEMETRY=1 promptfoo view -y"
+  },
+  "devDependencies": {
+    "promptfoo": "^0.128.0"
+  }
+}

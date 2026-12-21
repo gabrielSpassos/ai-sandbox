@@ -1,0 +1,53 @@
+# Tests whether the model selects the right skill (or `none`) based on each SKILL.md description.
+description: Skill routing and trigger accuracy eval
+
+prompts:
+  - file://prompts/routing-prompt.mjs
+
+providers:
+  - id: openai:gpt-4o-mini
+    config:
+      temperature: 0
+
+tests:
+  - description: Explicit commit message request
+    vars:
+      request: "Can you draft a git commit message for adding retry logic to the HTTP client?"
+    assert:
+      - type: equals
+        value: commit-message
+
+  - description: Implicit commit message request from diff
+    vars:
+      request: "Write a commit message for this diff: - const timeout = 1000; + const timeout = 5000;"
+    assert:
+      - type: equals
+        value: commit-message
+
+  - description: Explicit PR review request
+    vars:
+      request: "Please review this pull request patch before I merge it."
+    assert:
+      - type: equals
+        value: pr-review
+
+  - description: Code snippet feedback request
+    vars:
+      request: "Can you give me a code review on this authentication middleware?"
+    assert:
+      - type: equals
+        value: pr-review
+
+  - description: Negative case - unrelated general coding question
+    vars:
+      request: "Explain the difference between TCP and UDP in two sentences."
+    assert:
+      - type: equals
+        value: none
+
+  - description: Negative case - writing new feature code (not reviewing or committing)
+    vars:
+      request: "Write a JavaScript function that debounces another function."
+    assert:
+      - type: equals
+        value: none

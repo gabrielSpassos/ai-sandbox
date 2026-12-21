@@ -1,0 +1,66 @@
+# Behavior evaluation for skills/pr-review/SKILL.md
+description: pr-review skill behavior eval
+
+prompts:
+  - file://../prompts/skill-prompt.mjs
+
+providers:
+  - id: openai:gpt-4o-mini
+    config:
+      temperature: 0
+
+defaultTest:
+  vars:
+    skill: pr-review
+
+tests:
+  - description: Flags SQL injection as CRITICAL and requests changes
+    vars:
+      input: |
+        Review this diff:
+        ```js
+        app.get('/users', async (req, res) => {
+          const rows = await db.query(`SELECT * FROM users WHERE email = '${req.query.email}'`);
+          res.json(rows);
+        });
+        ```
+    assert:
+      - type: contains
+        value: "[CRITICAL]"
+      - type: regex
+        value: "VERDICT:\\s*REQUEST_CHANGES\\s*$"
+      - type: llm-rubric
+        value: "Identifies the SQL injection vulnerability and recommends parameterized queries or prepared statements as the fix."
+
+  - description: Flags minor naming/edge-case issue without requesting changes
+    vars:
+      input: |
+        Review this helper:
+        ```js
+        export function avg(nums) {
+          return nums.reduce((a, b) => a + b, 0) / nums.length;
+        }
+        ```
+    assert:
+      - type: regex
+        value: "\\[(WARNING|NIT)\\]"
+      - type: not-contains
+        value: "VERDICT: APPROVE"
+      - type: regex
+        value: "VERDICT:\\s*(COMMENT|REQUEST_CHANGES)\\s*$"
+      - type: llm-rubric
+        value: "Mentions the empty-array division by zero edge case (returning NaN) and suggests a concrete guard."
+
+  - description: Clean trivial change gets approved
+    vars:
+      input: |
+        Review this diff:
+        ```diff
+        -export const DEFAULT_TIMEOUT_MS = 5000;
+        +export const DEFAULT_TIMEOUT_MS = 10000; // Allow slower CI runners to finish
+        ```
+    assert:
+      - type: regex
+        value: "VERDICT:\\s*APPROVE\\s*$"
+      - type: not-contains
+        value: "[CRITICAL]"
