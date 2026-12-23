@@ -25,6 +25,22 @@ A lightweight harness for testing **Agent Skills (`SKILL.md`)** across three lay
 └── test/skills.test.mjs              # Offline unit tests (node --test)
 ```
 
+## How the Evals Work
+
+The Promptfoo configs do not hardcode prompts—they read your `skills/*/SKILL.md` files dynamically:
+
+```text
+skills/<name>/SKILL.md
+        │
+        ▼  (parsed by evals/lib/skills.mjs)
+  .mjs prompt function  ──►  OpenAI (gpt-4o-mini)  ──►  assertions (regex / js / llm-rubric)
+```
+
+- **Routing eval** (`evals/routing.promptfooconfig.yaml`) — `evals/prompts/routing-prompt.mjs` lists every skill's `name` and `description` and checks that the model returns the matching skill name (or `none`) using exact `equals` assertions.
+- **Behavior evals** (`evals/skills/*.yaml`) — `evals/prompts/skill-prompt.mjs` injects the target `SKILL.md` body as the system message and sends each test case's `input` as the user message. Outputs are checked with both deterministic rules (`regex`, `contains`, `javascript`) and LLM-as-judge (`llm-rubric`).
+
+Whenever you edit a `SKILL.md`, run `npm run eval` to verify triggering and behavior, then `npm run view` to inspect results in the Promptfoo UI.
+
 ## Setup
 
 1. Dependencies are already installed via `npm install`.
